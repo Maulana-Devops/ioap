@@ -1,0 +1,16 @@
+# Grafana datasource provisioning (IOAP Day 2)
+# Uses Docker internal service DNS; no credentials.
+
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    uid: ioap-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s

@@ -1,0 +1,84 @@
+---
+# Manages IOAP runtime directory only (no service/package/user changes).
+
+- name: Inspect runtime path before management (no symlink follow)
+  ansible.builtin.stat:
+    path: "{{ system_baseline_runtime_dir }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: system_baseline_runtime_pre
+
+- name: Inspect runtime parent directory (must already exist; no parent creation)
+  ansible.builtin.stat:
+    path: "{{ system_baseline_runtime_dir | dirname }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: system_baseline_runtime_parent
+
+- name: Reject when runtime parent directory is missing or not a directory
+  ansible.builtin.assert:
+    that:
+      - system_baseline_runtime_parent.stat.exists
+      - system_baseline_runtime_parent.stat.isdir
+      - not system_baseline_runtime_parent.stat.islnk
+    fail_msg: >-
+      STOP: runtime parent directory is missing/not a directory/symlink.
+      No parent directories will be created. path={{ system_baseline_runtime_dir | dirname }}
+    success_msg: "Pre-check passed: runtime parent directory exists."
+
+- name: Reject runtime path when it is a symlink
+  ansible.builtin.assert:
+    that:
+      - not system_baseline_runtime_pre.stat.islnk
+    fail_msg: >-
+      STOP: runtime path is a symlink. No changes made.
+      path={{ system_baseline_runtime_dir }}
+    success_msg: "Pre-check passed: runtime path is not a symlink."
+  when: system_baseline_runtime_pre.stat.exists
+
+- name: Reject runtime path when it exists but is not a directory
+  ansible.builtin.assert:
+    that:
+      - system_baseline_runtime_pre.stat.isdir
+    fail_msg: >-
+      STOP: runtime path exists but is not a directory. No changes made.
+      path={{ system_baseline_runtime_dir }}
+    success_msg: "Pre-check passed: existing runtime path is a directory."
+  when: system_baseline_runtime_pre.stat.exists
+
+- name: Ensure IOAP runtime directory exists with mode 0700
+  ansible.builtin.file:
+    path: "{{ system_baseline_runtime_dir }}"
+    state: directory
+    mode: "0700"
+    follow: false
+
+- name: Inspect runtime path after management (no symlink follow)
+  ansible.builtin.stat:
+    path: "{{ system_baseline_runtime_dir }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+    get_attributes: false
+  register: system_baseline_runtime_post
+
+- name: Verify runtime directory is present, not a symlink, and mode 0700
+  ansible.builtin.assert:
+    that:
+      - system_baseline_runtime_post.stat.exists
+      - system_baseline_runtime_post.stat.isdir
+      - not system_baseline_runtime_post.stat.islnk
+      - system_baseline_runtime_post.stat.mode == '0700'
+    fail_msg: >-
+      Runtime directory verification failed.
+      path={{ system_baseline_runtime_dir }}
+      exists={{ system_baseline_runtime_post.stat.exists | default(false) }}
+      isdir={{ system_baseline_runtime_post.stat.isdir | default(false) }}
+      islnk={{ system_baseline_runtime_post.stat.islnk | default(false) }}
+      mode={{ system_baseline_runtime_post.stat.mode | default('unknown') }}
+    success_msg: "Runtime directory verified: directory exists, not a symlink, mode 0700."
+  when: not ansible_check_mode

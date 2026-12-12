@@ -1,0 +1,5 @@
+---
+# system_baseline role defaults (IOAP Day 5 Stage 3)
+# Manages only the IOAP-owned runtime directory.
+
+system_baseline_runtime_dir: "{{ playbook_dir }}/../../runtime"

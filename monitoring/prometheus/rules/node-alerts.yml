@@ -1,0 +1,45 @@
+# IOAP Prometheus alert rules (Day 3 - Alertmanager + Telegram)
+# Scope: basic node health alerts for small Linux/WSL hosts.
+
+groups:
+  - name: node-alerts
+    rules:
+      - alert: NodeExporterDown
+        expr: up{job="node-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: node-exporter
+        annotations:
+          summary: "Node Exporter target is down"
+          description: "Prometheus cannot scrape the node-exporter target (instance={{ $labels.instance }}, job={{ $labels.job }}) for more than 2 minutes."
+
+      - alert: HighCpuUsage
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: node
+        annotations:
+          summary: "High CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is above 85% (current: {{ printf \"%.2f\" $value }}%) for more than 5 minutes on {{ $labels.instance }}."
+
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: node
+        annotations:
+          summary: "High memory usage on {{ $labels.instance }}"
+          description: "Memory usage is above 85% (current: {{ printf \"%.2f\" $value }}%) for more than 5 minutes on {{ $labels.instance }}."
+
+      - alert: LowDiskSpace
+        expr: 100 - ((node_filesystem_avail_bytes{mountpoint="/"} * 100) / node_filesystem_size_bytes{mountpoint="/"}) > 85
+        for: 10m
+        labels:
+          severity: warning
+          service: node
+        annotations:
+          summary: "Low disk space on {{ $labels.instance }} ({{ $labels.mountpoint }})"
+          description: "Filesystem usage is above 85% (current: {{ printf \"%.2f\" $value }}%) on {{ $labels.instance }} mountpoint {{ $labels.mountpoint }} (device={{ $labels.device }}, fstype={{ $labels.fstype }}) for more than 10 minutes."

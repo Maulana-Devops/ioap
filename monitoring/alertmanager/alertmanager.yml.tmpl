@@ -1,0 +1,30 @@
+# IOAP Alertmanager configuration template (Day 3)
+# Render this template to monitoring/alertmanager/runtime/alertmanager.yml
+# using monitoring/alertmanager/render_config.py. Do NOT commit rendered runtime files.
+# Secrets (bot token) are provided via bot_token_file mount, not inline.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: telegram-default
+  group_by: ['alertname', 'instance', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 3h
+
+receivers:
+  - name: telegram-default
+    telegram_configs:
+      - send_resolved: true
+        bot_token_file: /etc/alertmanager/secrets/telegram_bot_token
+        chat_id: __TELEGRAM_CHAT_ID__
+        parse_mode: HTML
+        message: |-
+          <b>[{{ .Status | toUpper }}]</b> {{ .CommonLabels.alertname }}
+          <b>Severity:</b> {{ .CommonLabels.severity }}
+          <b>Instance:</b> {{ .CommonLabels.instance }}
+          {{- range .Alerts }}
+          <b>Summary:</b> {{ .Annotations.summary }}
+          <b>Description:</b> {{ .Annotations.description }}
+          {{- end }}

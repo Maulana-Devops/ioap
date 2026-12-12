@@ -1,0 +1,78 @@
+# Stage 4B mock integration override (local testing only).
+# Uses mock services; no external Telegram/webhook endpoints.
+# No secrets are stored in this file.
+
+services:
+  mock-telegram:
+    image: python:3.11.12-slim-bookworm
+    container_name: ioap-mock-telegram
+    command: ["python", "/srv/mock/telegram_mock.py"]
+    environment:
+      PORT: "8081"
+      MOCK_MODE: "success"
+    volumes:
+      - ./tests/mock-servers:/srv/mock:ro
+    expose:
+      - "8081"
+    networks:
+      - mock
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/healthz', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
+    restart: "no"
+
+  mock-webhook:
+    image: python:3.11.12-slim-bookworm
+    container_name: ioap-mock-webhook
+    command: ["python", "/srv/mock/webhook_mock.py"]
+    environment:
+      PORT: "8082"
+      MOCK_MODE: "success"
+    volumes:
+      - ./tests/mock-servers:/srv/mock:ro
+    expose:
+      - "8082"
+    networks:
+      - mock
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8082/healthz', timeout=2).read()"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 2s
+    restart: "no"
+
+  notification-gateway:
+    environment:
+      IOAP_LOG_LEVEL: "INFO"
+      ALERTMANAGER_WEBHOOK_TOKEN_FILE: /etc/gateway/secrets/alertmanager_webhook_token
+      # Dummy telegram token file (non-real) is mounted for Stage 4B integration tests only.
+      TELEGRAM_BOT_TOKEN_FILE: /etc/gateway/secrets/telegram_bot_token_dummy
+      TELEGRAM_CHAT_ID: "123456789"
+      TELEGRAM_API_BASE_URL: "http://mock-telegram:8081"
+      SECONDARY_CHANNEL_ENDPOINT: "http://mock-webhook:8082/webhook"
+      SECONDARY_CHANNEL_TOKEN_FILE: ""
+      NOTIFICATION_GATEWAY_DELIVERY_MAX_ATTEMPTS: "2"
+      NOTIFICATION_GATEWAY_DELIVERY_TIMEOUT_SECONDS: "1.0"
+      NOTIFICATION_GATEWAY_IDEMPOTENCY_TTL_SECONDS: "900"
+    # Override inherited volumes so the base secrets-directory mount is removed.
+    # Mount only the two required secret files (read-only). Real telegram token is NOT mounted.
+    volumes: !override
+      - ./monitoring/alertmanager/secrets/alertmanager_webhook_token:/etc/gateway/secrets/alertmanager_webhook_token:ro
+      - ./monitoring/alertmanager/secrets/telegram_bot_token_dummy:/etc/gateway/secrets/telegram_bot_token_dummy:ro
+    networks:
+      - monitoring
+      - mock
+    depends_on:
+      mock-telegram:
+        condition: service_healthy
+      mock-webhook:
+        condition: service_healthy
+
+networks:
+  mock:
+    name: ioap-stage4b-mock
+    internal: true

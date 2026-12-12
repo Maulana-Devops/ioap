@@ -1,0 +1,10 @@
+---
+# IOAP Ansible entrypoint (Day 5 Stage 3).
+# Target: localhost only. Manages only IOAP-owned automation/runtime via system_baseline role.
+
+- name: IOAP localhost baseline (system_baseline role)
+  hosts: localhost
+  gather_facts: false
+  become: false
+  roles:
+    - role: system_baseline

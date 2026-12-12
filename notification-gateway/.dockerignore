@@ -1,0 +1,45 @@
+# Runtime image must not contain secrets, tests, or development artifacts.
+.env
+.env.*
+!.env.example
+
+# VCS / editor
+.git/
+.github/
+.vscode/
+.idea/
+
+# Python caches / build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
+.eggs/
+.venv/
+venv/
+
+# Tests and local-only files
+tests/
+docs/
+
+# Secrets / credentials / runtime material
+*.pem
+*.key
+*.crt
+*.token
+*secret*
+*credential*
+
+# OS/temp
+.DS_Store
+Thumbs.db
+*.tmp
+*.log

@@ -1,0 +1,11 @@
+# Notification Gateway dependencies (Day 4)
+# Runtime + test/lint dependencies are pinned for Python 3.11 and 3.13.
+
+pydantic==2.14.4
+httpx==0.29.0
+fastapi==0.116.1
+uvicorn==0.35.0
+
+# Test and lint
+pytest==8.4.2
+ruff==0.17.6

@@ -1,0 +1,35 @@
+---
+# IOAP Day 5 Stage 2 - read-only baseline audit (localhost only).
+# Collects and displays system facts only. No system changes.
+
+- name: IOAP localhost baseline audit (read-only)
+  hosts: localhost
+  gather_facts: true
+  become: false
+  vars:
+    baseline_summary:
+      distribution: "{{ ansible_facts.distribution }}"
+      distribution_version: "{{ ansible_facts.distribution_version }}"
+      kernel: "{{ ansible_facts.kernel }}"
+      architecture: "{{ ansible_facts.architecture }}"
+      vcpu_count: "{{ ansible_facts.processor_vcpus }}"
+      total_ram_mb: "{{ ansible_facts.memtotal_mb }}"
+      ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  tasks:
+    - name: Assert Ansible connection is local
+      ansible.builtin.assert:
+        that:
+          - ansible_connection == 'local'
+        success_msg: "Connection check passed: ansible_connection is local."
+        fail_msg: "Connection check failed: expected ansible_connection=local."
+
+    - name: Assert operating system is Debian
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.distribution == 'Debian'
+        success_msg: "OS check passed: Debian detected."
+        fail_msg: "OS check failed: expected Debian."
+
+    - name: Show baseline system summary (non-sensitive)
+      ansible.builtin.debug:
+        var: baseline_summary

@@ -1,0 +1,189 @@
+# IOAP Docker Compose - Monitoring stack (Day 2)
+# Services: Prometheus, Grafana, Node Exporter
+# Scope: functional MVP monitoring on a single Linux host (Debian 13 WSL2 dev target).
+# Portability: Linux-oriented config; can be reused on other Linux distros (e.g. CentOS)
+# by adjusting host bind addresses/paths via .env as needed.
+# Security: monitoring ports bound to localhost only; no secrets in this file.
+
+name: ioap
+
+services:
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: ioap-prometheus
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=3d
+      - --storage.tsdb.retention.size=512MB
+      - --web.enable-lifecycle
+    volumes:
+      - ./monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/prometheus/rules:/etc/prometheus/rules:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "${PROMETHEUS_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:9090"
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  node-exporter:
+    image: prom/node-exporter:v1.8.2
+    container_name: ioap-node-exporter
+    restart: unless-stopped
+    command:
+      - --path.procfs=/host/proc
+      - --path.sysfs=/host/sys
+      - --path.rootfs=/host/root
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+|var/lib/containerd/.+)($|/)
+    volumes:
+      - /proc:/host/proc:ro
+      - /sys:/host/sys:ro
+      - /:/host/root:ro
+    # No host port published; Prometheus scrapes via Docker network.
+    expose:
+      - "9100"
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9100/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: ioap-grafana
+    restart: unless-stopped
+    depends_on:
+      prometheus:
+        condition: service_healthy
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SERVER_HTTP_ADDR: 0.0.0.0
+      GF_SERVER_HTTP_PORT: 3000
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "${GRAFANA_BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3000}:3000"
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    container_name: ioap-alertmanager
+    restart: unless-stopped
+    # Keep the image default user (nobody/UID 65534). Add the host group that
+    # owns runtime/secret files as a supplementary group so 0750 dirs and 0640
+    # files are readable without running the process as root.
+    group_add:
+      - "${ALERTMANAGER_HOST_GID:-1000}"
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=0.0.0.0:9093
+    volumes:
+      - ./monitoring/alertmanager/runtime/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./monitoring/alertmanager/secrets:/etc/alertmanager/secrets:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "${ALERTMANAGER_BIND_ADDRESS:-127.0.0.1}:${ALERTMANAGER_PORT:-9093}:9093"
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:9093/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  notification-gateway:
+    build:
+      context: ./notification-gateway
+      dockerfile: Dockerfile
+    image: ioap-notification-gateway:dev
+    container_name: ioap-notification-gateway
+    restart: unless-stopped
+    user: "10001:10001"
+    # Supplementary group for reading host-owned 0640 secret files (same pattern
+    # as Alertmanager). No secrets are created or read by this change.
+    group_add:
+      - "${ALERTMANAGER_HOST_GID:-1000}"
+    environment:
+      NOTIFICATION_GATEWAY_HOST: "0.0.0.0"
+      NOTIFICATION_GATEWAY_PORT: "8080"
+      IOAP_LOG_LEVEL: "${IOAP_LOG_LEVEL:-INFO}"
+      # Secret file paths only. Values/contents are never set inline here.
+      # Dedicated inbound bearer token file for Alertmanager -> Gateway (to be
+      # provisioned locally by owner; not created/read here).
+      ALERTMANAGER_WEBHOOK_TOKEN_FILE: /etc/gateway/secrets/alertmanager_webhook_token
+      # Reuse existing Telegram secret file location (read-only). No content read.
+      TELEGRAM_BOT_TOKEN_FILE: /etc/gateway/secrets/telegram_bot_token
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      # Generic webhook (mock during tests). URL/token not set inline.
+      SECONDARY_CHANNEL_ENDPOINT: "${SECONDARY_CHANNEL_ENDPOINT:-}"
+      SECONDARY_CHANNEL_TOKEN_FILE: "${SECONDARY_CHANNEL_TOKEN_FILE:-}"
+      NOTIFICATION_GATEWAY_MAX_PAYLOAD_BYTES: "${GATEWAY_MAX_PAYLOAD_BYTES:-1048576}"
+      NOTIFICATION_GATEWAY_MAX_ALERTS: "${GATEWAY_MAX_ALERTS:-100}"
+      NOTIFICATION_GATEWAY_DELIVERY_MAX_ATTEMPTS: "${GATEWAY_DELIVERY_MAX_ATTEMPTS:-3}"
+      NOTIFICATION_GATEWAY_DELIVERY_TIMEOUT_SECONDS: "${GATEWAY_DELIVERY_TIMEOUT_SECONDS:-2.0}"
+      NOTIFICATION_GATEWAY_IDEMPOTENCY_TTL_SECONDS: "${GATEWAY_IDEMPOTENCY_TTL_SECONDS:-900}"
+    volumes:
+      # Mount secrets directory read-only (same pattern as Alertmanager). This
+      # avoids referencing a not-yet-provisioned bearer file path while keeping
+      # access scoped to the secrets dir. No secret contents are read.
+      - ./monitoring/alertmanager/secrets:/etc/gateway/secrets:ro
+    expose:
+      - "8080"
+    networks:
+      - monitoring
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3).read()"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    mem_limit: 128m
+    cpus: "0.50"
+    pids_limit: 64
+
+networks:
+  monitoring:
+    name: ioap-monitoring
+    driver: bridge
+
+volumes:
+  prometheus_data:
+    name: ioap_prometheus_data
+  grafana_data:
+    name: ioap_grafana_data
+  alertmanager_data:
+    name: ioap_alertmanager_data

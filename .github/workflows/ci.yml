@@ -1,0 +1,160 @@
+name: CI
+
+# IOAP Platform Pipeline (Day 6 Stage 5 - validation + image build/publish prep)
+# - Validates gateway, backup, lint, syntax, Docker Compose config, and Ansible syntax.
+# - Builds notification-gateway image for validation; publishes to GHCR only on push to main/master.
+# - Does NOT perform deployment or infrastructure automation.
+# Assumptions:
+# - GitHub-hosted runners provide Docker with Compose v2 (`docker compose`) and Buildx.
+# - Actions are pinned to current stable major versions for maintainability (owner decision).
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: notification-gateway/requirements.txt
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r notification-gateway/requirements.txt
+
+      - name: Run gateway tests (pytest)
+        working-directory: notification-gateway
+        run: python -m pytest -q
+
+      - name: Run backup tests (pytest)
+        run: python -m pytest -q tests/test_backup_ioap.py
+
+      - name: Lint Python (ruff)
+        run: |
+          python -m ruff check \
+            --config notification-gateway/pyproject.toml \
+            notification-gateway/app \
+            notification-gateway/tests \
+            backup/scripts/ioap_backup.py \
+            tests/test_backup_ioap.py
+
+      - name: Validate Python syntax (compileall)
+        run: |
+          python -m compileall -q \
+            notification-gateway/app \
+            notification-gateway/tests \
+            backup/scripts \
+            tests/test_backup_ioap.py
+
+      - name: Validate Docker Compose configuration (main)
+        run: |
+          docker compose version
+          docker compose -f docker-compose.yml config -q
+
+      - name: Validate Docker Compose configuration (mock override)
+        run: docker compose -f docker-compose.yml -f docker-compose.stage4b-mock.yml config -q
+
+      - name: Install Ansible
+        run: python -m pip install ansible-core
+
+      - name: Ansible syntax-check (playbooks)
+        working-directory: automation/ansible
+        run: |
+          ansible-playbook --syntax-check playbooks/site.yml
+          ansible-playbook --syntax-check playbooks/baseline-audit.yml
+
+  build-image:
+    name: Build image (validation)
+    runs-on: ubuntu-latest
+    needs: validate
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Extract image metadata (local build)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/ioap-notification-gateway
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
+
+      - name: Build image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./notification-gateway
+          file: ./notification-gateway/Dockerfile
+          push: false
+          load: false
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false
+
+  publish-image:
+    name: Publish image to GHCR (main/master push only)
+    runs-on: ubuntu-latest
+    needs: build-image
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract image metadata
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/ioap-notification-gateway
+          tags: |
+            type=sha,format=long,prefix=sha-
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./notification-gateway
+          file: ./notification-gateway/Dockerfile
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: false

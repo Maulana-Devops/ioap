@@ -1,0 +1,5 @@
+---
+# IOAP Ansible global variables (non-sensitive only).
+# Intentionally minimal for Stage 1 scaffold. Do not store secrets here.
+
+ioap_automation_stage: "day5-stage1-scaffold"
