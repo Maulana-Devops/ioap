@@ -4,7 +4,7 @@
 
 **IOAP (Infrastructure Operations & Automation Platform)** is a modular platform for monitoring, operating, and automating Linux infrastructure. It is designed to be practical for small IT teams, schools, communities, and small organizations that need reliable operations without the complexity of large-scale platforms.
 
-This repository contains the foundation for a **functional MVP** targeted for completion in **7 days** with an allocation of **6–8 hours per day**.
+This repository contains a **functional MVP** targeted for completion in **7 days** with an allocation of **6–8 hours per day**. IOAP is still an MVP (not production-ready) and is being validated incrementally.
 
 ## 2. Problem statement
 
@@ -128,6 +128,8 @@ ioap/
 
 ## 8. Current development status
 
+> **Status summary:** IOAP is a **Functional MVP (not production-ready)**. Core components, validation workflows, and operational runbooks are in place, but end-to-end integration/demo and real deployment verification are still pending.
+
 **Day 1 — Repository foundation (complete):**
 
 - [x] Initial repository structure created
@@ -135,8 +137,8 @@ ioap/
 - [x] `.gitignore` and `.env.example` (no secrets)
 - [x] Minimal valid `docker-compose.yml` (no services yet)
 - [x] Minimal notification-gateway Python dependencies baseline
-- [x] Basic GitHub Actions CI (syntax/test/config validation)
-- [x] Local Git repository initialized (no commits)
+- [x] Basic GitHub Actions CI baseline
+- [x] Local Git repository initialized (initial local commit created)
 
 **Day 2 — Monitoring base (implemented, runtime verification pending in this environment):**
 
@@ -156,6 +158,13 @@ ioap/
 - [x] Secret handling pattern documented (`monitoring/alertmanager/secrets/README.md`), `.env.example` updated, `.gitignore` updated
 - [ ] Runtime deployment/testing (alertmanager up, Prometheus reload/recreate, Telegram delivery test) — pending owner approval
 
+**Day 4 — Notification gateway (implemented, local validation completed):**
+
+- [x] Notification gateway service (FastAPI webhook intake) with Telegram and generic webhook adapters
+- [x] Normalization, auth, idempotency, retry/redaction handling, and tests
+- [x] Mock integration-test tooling for local validation (`tests/mock-servers/`)
+- [x] Local automated tests passed in project validation runs (not a claim of GitHub Actions execution)
+
 **Day 5 — Ansible baseline (localhost MVP, implemented):**
 
 - [x] Ansible scaffold: `automation/ansible/ansible.cfg`, local inventory, and group vars
@@ -164,24 +173,34 @@ ioap/
 - [x] `playbooks/baseline-audit.yml` (read-only baseline audit)
 - [x] Operational usage documented in `automation/ansible/README.md`
 
-**Current limits:** Ansible is limited to localhost MVP (no remote SSH targets, no privilege escalation, no service/package/Docker automation). Remote server automation is not implemented.
+**Day 6 — CI, backup, and deployment prep (implemented/prepared):**
 
-**Not implemented yet:** remote/managed-host Ansible automation, backup scripts, and deployment workflows.
+- [x] Backup script available: `backup/scripts/ioap_backup.py` (config-first backup) with integrity and backup verification tests completed
+- [x] Backup/restore runbook available (`docs/runbooks/backup-recovery.md`)
+- [x] CI workflow includes validation, automated tests, lint, Docker Compose config validation, Ansible syntax check, and Docker image build
+- [x] GHCR publishing workflow is prepared in CI (push to `main/master`) but **not yet verified via GitHub Actions**
+- [x] Deployment preparation runbook available (`docs/runbooks/deployment-ghcr.md`)
+- [ ] Server deployment not performed
+- [ ] End-to-end runtime demonstration on deployed environment not performed
+
+**Current limits:** Ansible is limited to localhost MVP (no remote SSH targets, no privilege escalation, no service/package/Docker automation). GHCR publishing and deployment are prepared/documented only, not execution-verified. IOAP remains a Functional MVP and is not production-ready.
+
+**Not implemented yet:** remote/managed-host Ansible automation, server deployment execution, and final end-to-end integration/demo (Day 7).
 
 ## 9. 7-day development roadmap
 
-| Day | Focus | Key deliverables |
-|-----|-------|------------------|
-| 1 | Foundation | Repo structure, docs, env example, CI baseline, minimal compose |
-| 2 | Monitoring base | Prometheus + Node Exporter compose services and base config |
-| 3 | Visualization & alerting | Grafana provisioning/dashboards; Alertmanager base routing |
-| 4 | Notification gateway | Minimal gateway service (webhook intake), Telegram adapter, logging |
-| 5 | Second channel & resilience | Add 2nd notification channel, retry policy, basic delivery tests |
-| 6 | Automation & backup | Ansible starter playbooks/scripts; backup scripts + config templates |
-| 7 | Integration & hardening | End-to-end validation, docs polish, CI improvements, MVP demo checklist |
+| Day | Focus | Key deliverables | Status |
+|-----|-------|------------------|--------|
+| 1 | Foundation | Repo structure, docs, env example, CI baseline, minimal compose | Complete |
+| 2 | Monitoring base | Prometheus + Node Exporter compose services and base config | Implemented (runtime verification pending) |
+| 3 | Visualization & alerting | Grafana provisioning/dashboards; Alertmanager base routing | Implemented (runtime test pending) |
+| 4 | Notification gateway | Minimal gateway service (webhook intake), Telegram adapter, logging | Implemented |
+| 5 | Second channel & resilience | Add 2nd notification channel, retry policy, basic delivery tests | Implemented (localhost MVP scope) |
+| 6 | Automation & backup | Ansible starter baseline; backup script + runbook; CI/build/deploy prep | Implemented/prepared |
+| 7 | Integration & hardening | End-to-end validation, docs polish, CI improvements, MVP demo checklist | Pending (final integration and end-to-end demo) |
 
 > The roadmap is a plan; details may be adjusted based on validation results and constraints discovered during implementation.
 
 ## License
 
-TBD.
+This project is licensed under the MIT License. See the [LICENSE](./LICENSE) file for details.
