@@ -67,11 +67,15 @@ jobs:
             tests/test_backup_ioap.py
 
       - name: Validate Docker Compose configuration (main)
+        env:
+          GRAFANA_ADMIN_PASSWORD: ci-dummy-not-a-secret
         run: |
           docker compose version
           docker compose -f docker-compose.yml config -q
 
       - name: Validate Docker Compose configuration (mock override)
+        env:
+          GRAFANA_ADMIN_PASSWORD: ci-dummy-not-a-secret
         run: docker compose -f docker-compose.yml -f docker-compose.stage4b-mock.yml config -q
 
       - name: Install Ansible
