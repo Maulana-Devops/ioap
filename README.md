@@ -1,205 +1,216 @@
 # IOAP — Infrastructure Operations & Automation Platform
 
-## 1. Project overview
+IOAP (Infrastructure Operations & Automation Platform) is a modular Functional MVP / portfolio project for monitoring, alerting, notification delivery, baseline automation, and config-first backup for small Linux environments.
 
-**IOAP (Infrastructure Operations & Automation Platform)** is a modular platform for monitoring, operating, and automating Linux infrastructure. It is designed to be practical for small IT teams, schools, communities, and small organizations that need reliable operations without the complexity of large-scale platforms.
+## Project Status
 
-This repository contains a **functional MVP** targeted for completion in **7 days** with an allocation of **6–8 hours per day**. IOAP is still an MVP (not production-ready) and is being validated incrementally.
+**Functional MVP / Portfolio Project — Not Production Ready.**
 
-## 2. Problem statement
+- Core monitoring, alerting, and notification-gateway components are implemented in this repository.
+- Isolated mock end-to-end (E2E) evidence exists for the main alert-notification flow (see [Testing Evidence](#testing-evidence)).
+- This project is **not** production-ready: there is no production cutover, no real external provider verification, and operational/security hardening gaps remain.
 
-Small teams often manage Linux servers with fragmented tools and ad-hoc scripts. Common pain points include:
+## Project Overview
 
-- Limited visibility into system health and service status.
-- Alerting that is noisy, inconsistent, or hard to route to the right channel.
-- Manual, error-prone operational tasks (provisioning, patching, routine checks).
-- No consistent, auditable automation and backup workflow.
-- Tooling that is too heavy (e.g., Kubernetes-centric stacks) for small environments.
+### Problem
 
-IOAP aims to provide a lightweight, modular baseline that covers the essentials: monitoring, alerting, notification delivery, and automation.
+Small teams often manage Linux servers with fragmented tools and manual workflows. Common issues include limited observability, inconsistent alert routing, manual operations, and weak backup/validation discipline.
 
-## 3. MVP objectives
+### MVP objective
 
-- Establish a clean, modular repository structure for the platform.
-- Provide a runnable foundation for monitoring and alerting components (Prometheus, Grafana, Alertmanager, Node Exporter) via Docker Compose.
-- Implement a minimal **Notification Gateway** that receives alerts (from Alertmanager) and delivers them to supported channels.
-- Support at least **Telegram** and **one additional channel** for notifications (MVP scope).
-- Provide basic Ansible automation and operational scripts for managed Linux hosts.
-- Provide basic backup scripts/configuration templates.
-- Set up CI to validate configuration and code quality early.
+Provide a lightweight, modular baseline that covers:
 
-**Out of scope for MVP:** Kubernetes, multi-cluster orchestration, advanced RBAC/multi-tenancy, and complex HA setups.
+- Monitoring and alerting (Prometheus, Grafana, Alertmanager, Node Exporter)
+- Notification gateway (Telegram + generic webhook adapters)
+- Localhost Ansible baseline automation
+- Config-first backup script and runbook
+- CI workflow for validation checks
 
-## 4. Architecture overview
+### Out of scope (MVP)
 
-IOAP is intentionally modular. Each capability lives in its own directory and can evolve independently.
+Kubernetes/multi-cluster orchestration, complex HA, multi-tenancy/advanced RBAC, full remote production automation, and production deployment/cutover.
 
-### Planned notification flow
+## Architecture
 
 ```text
-Prometheus → Alertmanager → IOAP Notification Gateway → Platform Adapters
+Prometheus -> Alertmanager -> IOAP Notification Gateway -> Channel Adapters (Telegram / Generic Webhook)
 ```
 
-- **Prometheus**: collects metrics and evaluates alert rules.
-- **Alertmanager**: handles grouping, routing, inhibition, and silencing.
-- **IOAP Notification Gateway**: formats messages, performs delivery attempts, applies retry policy, and records delivery logs.
-- **Platform Adapters**: channel-specific integrations (Telegram + one additional channel in MVP).
+- **Prometheus**: scrapes metrics and evaluates alert rules.
+- **Alertmanager**: groups/routes alerts and can send webhook events to the gateway.
+- **Notification Gateway**: validates/authenticates webhook requests, normalizes events, applies idempotency + TTL, retries transient failures, and dispatches to adapters.
+- **Adapters**: Telegram and generic webhook.
 
-### CI/CD separation (principle)
+> Evidence note: current E2E evidence is from **isolated environments using mock adapters**. It does not represent deployed-environment E2E or production cutover.
 
-Two responsibilities are kept separate:
+## Features and Modules
 
-1. **IOAP Platform Pipeline**: validates, tests, builds, and (later) deploys IOAP application components.
-2. **Managed Infrastructure Automation**: validates and executes Ansible against managed Linux hosts.
+| Module | Implemented (repository) | Tested / Evidence | Not Verified / Limitations |
+| --- | --- | --- | --- |
+| Infrastructure Monitoring | Prometheus config + alert rules, Alertmanager template/render flow, Grafana provisioning + dashboard, Node Exporter, Docker Compose stack definition | Docker Compose config validation in CI workflow; Stage 8B isolated preflight/static wiring checks | Runtime production monitoring; live production scrape/alert evidence |
+| Alerting | Prometheus rules and Alertmanager routing/template wiring to gateway | Stage 8B isolated mock E2E: Alertmanager -> Gateway firing/resolved flow verified | Production cutover/routing on live environment; real provider delivery |
+| Notification Gateway | FastAPI webhook endpoint, auth, normalization, idempotency + TTL, retry/backoff, Telegram adapter, generic webhook adapter, logging/redaction controls | Unit tests in repository; Stage 8B isolated mock E2E: 40 cases, 32 PASS, 0 FAIL, 5 BLOCKED, 3 NOT TESTED; Gate 2A TTL PASS; Gate 2B timeout PASS; Gate 2C C1 network_error PASS | In-flight duplicate E2E; auth-misconfiguration 503 E2E; runtime log/redaction verification (blocked); real external providers |
+| Grafana Dashboard | Prometheus datasource provisioning and node overview dashboard JSON | Config/provisioning files present (config-level evidence) | Runtime dashboard visual/load verification in a running environment |
+| Infrastructure Automation | Ansible localhost baseline (`ansible.cfg`, local inventory, `site.yml`, `baseline-audit.yml`, `system_baseline` role, README) | Ansible syntax-check in CI workflow | Remote managed-host automation and production operations (out of MVP scope) |
+| Backup and Recovery | Config-first backup script, backup tests, backup/restore runbook | Backup pytest included in CI workflow; script/tests present | Actual restore drill evidence on a clean target; off-host backup execution evidence |
+| CI/CD | GitHub Actions workflow for tests/lint/compileall/Compose config/Ansible syntax-check/image build; GHCR publish job is gated/prepared | Workflow definition present in repository | Public GitHub Actions run evidence, GHCR publish execution, and deployment execution not verified |
 
-Application deployment and infrastructure changes must not be mixed in the same pipeline/workflow.
-
-## 5. Technology stack
-
-- **OS (development):** Debian 13 (WSL2)
-- **Target managed infrastructure:** CentOS (version to be determined)
-- **Container:** Docker Engine + Docker Compose
-- **Monitoring:** Prometheus, Grafana, Node Exporter
-- **Alerting:** Alertmanager
-- **Notification:** Python Notification Gateway
-- **Automation:** Ansible
-- **Scripting:** Bash and Python
-- **CI/CD:** GitHub Actions
-- **Development assistant:** OpenCode
-
-## 6. Repository structure
+## Repository Structure
 
 ```text
 ioap/
-├── .github/
-│   └── workflows/
-│       └── ci.yml                 # IOAP platform CI (validation/tests)
-├── monitoring/
-│   ├── prometheus/                # Prometheus config (planned)
-│   ├── alertmanager/              # Alertmanager config (planned)
-│   └── grafana/                   # Grafana provisioning/dashboards (planned)
-├── notification-gateway/
-│   ├── app/                       # Gateway application code
-│   ├── tests/                     # Gateway tests
-│   └── requirements.txt           # Python dependencies
+├── .github/workflows/ci.yml        # CI validation/build workflow (GHCR publish job prepared/gated)
 ├── automation/
-│   ├── ansible/                   # Localhost Ansible scaffold (inventory, playbooks, system_baseline role)
-│   └── scripts/                   # Operational helper scripts (planned)
+│   ├── ansible/                    # Localhost Ansible baseline
+│   └── scripts/                    # Reserved (empty)
 ├── backup/
-│   ├── scripts/                   # Backup/restore scripts
-│   └── config/                    # Backup configuration templates
-├── tests/                         # Repository-level tests
-├── docs/                          # Documentation
-├── docker-compose.yml             # Compose foundation (services added incrementally)
-├── .env.example                   # Example environment configuration (no secrets)
+│   ├── scripts/                    # Config-first backup script
+│   └── config/                     # Reserved (empty)
+├── docs/
+│   ├── assets/screenshots/         # Visual evidence snapshots (documentation snapshots)
+│   ├── reports/                    # Development/stage reports
+│   └── runbooks/                   # Backup/deployment runbooks
+├── monitoring/
+│   ├── alertmanager/               # Alertmanager template/render script/secrets README
+│   ├── grafana/                    # Provisioning and dashboard JSON
+│   └── prometheus/                 # Prometheus config and alert rules
+├── notification-gateway/           # FastAPI gateway app, tests, Dockerfile, deps
+├── tests/                          # Repository-level tests (including mock servers)
+├── docker-compose.yml              # Monitoring + gateway stack definition (MVP)
+├── docker-compose.stage4b-mock.yml # Mock/test override
+├── .env.example                    # Placeholder environment template (no secrets)
 ├── .gitignore
+├── LICENSE
 └── README.md
 ```
 
-## 7. Development setup
+## Installation and Configuration
 
 ### Prerequisites
 
-- Linux environment (development target: Debian 13 WSL2)
-- Git
-- Python 3.11+ (for the notification gateway and CI parity)
-- Docker Engine + Docker Compose (for running the stack when services are added)
+- Linux environment (development used: Debian/WSL2)
+- Python 3.11+
+- Docker Engine + Docker Compose (for running the stack)
 
-### Local setup (foundation)
+### Local setup
 
-1. Clone the repository (when published) and enter the directory.
-2. Create a local environment file from the example:
-   ```bash
-   cp .env.example .env
-   ```
-3. Fill in local-only values in `.env` (never commit secrets).
-4. (Optional) Create a Python virtual environment for the notification gateway:
-   ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   pip install -r notification-gateway/requirements.txt
-   ```
+```bash
+git clone https://github.com/Maulana-Devops/ioap
+cd ioap
+cp .env.example .env
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r notification-gateway/requirements.txt
+```
 
-### Configuration & secrets
+### Configuration and secrets
 
-- `.env.example` contains **placeholders only**.
-- Real credentials/tokens must be stored locally in `.env` (ignored by Git) or injected via a secret manager/CI secrets when applicable.
-- Do not hardcode secrets in source files or workflows.
+- `.env.example` contains placeholders/names only.
+- Store real values in a local `.env` or an approved secret manager/CI secrets mechanism.
+- Do not commit `.env`, tokens, passwords, private keys, or runtime secrets.
+- Alertmanager/gateway secret handling uses secret files/mounts as documented in the project.
 
-## 8. Current development status
+## Verification / Demo (Safe)
 
-> **Status summary:** IOAP is a **Functional MVP (not production-ready)**. Core components, validation workflows, and operational runbooks are in place, but end-to-end integration/demo and real deployment verification are still pending.
+> Non-production verification only. Do not run production deployment/cutover actions without explicit approval.
 
-**Day 1 — Repository foundation (complete):**
+```bash
+# Gateway tests
+cd notification-gateway
+python -m pytest -q
 
-- [x] Initial repository structure created
-- [x] Base documentation (`README.md`)
-- [x] `.gitignore` and `.env.example` (no secrets)
-- [x] Minimal valid `docker-compose.yml` (no services yet)
-- [x] Minimal notification-gateway Python dependencies baseline
-- [x] Basic GitHub Actions CI baseline
-- [x] Local Git repository initialized (initial local commit created)
+# Backup tests (from repository root)
+cd ..
+python -m pytest -q tests/test_backup_ioap.py
 
-**Day 2 — Monitoring base (implemented, runtime verification pending in this environment):**
+# Lint / syntax (if tools are installed)
+python -m ruff check --config notification-gateway/pyproject.toml \
+  notification-gateway/app notification-gateway/tests backup/scripts/ioap_backup.py tests/test_backup_ioap.py
+python -m compileall -q notification-gateway/app notification-gateway/tests backup/scripts tests/test_backup_ioap.py
 
-- [x] Prometheus config (`monitoring/prometheus/prometheus.yml`)
-- [x] Grafana provisioning (Prometheus datasource + dashboard provider)
-- [x] Initial Grafana dashboard (CPU, memory, filesystem, network)
-- [x] Docker Compose monitoring services (Prometheus, Grafana, Node Exporter) with pinned images, localhost-only binds, named volumes, healthchecks
-- [x] `.env.example` updated with monitoring placeholders (no secrets)
-- [ ] Container runtime verification (blocked in this session: Docker daemon socket not accessible to current user; no sudo/password; no system config changes made)
+# Compose config validation (requires Docker Compose)
+# Set required placeholder values locally as needed; do not print secrets.
+docker compose -f docker-compose.yml config -q
+docker compose -f docker-compose.yml -f docker-compose.stage4b-mock.yml config -q
+```
 
-**Day 3 — Alertmanager + Telegram (Phase 1 static config implemented, runtime not executed):**
+For an end-to-end demo, use an isolated mock environment only. The available E2E evidence in this project is isolated/mock-based and is not a deployed production demo.
 
-- [x] Prometheus alert rules (`monitoring/prometheus/rules/node-alerts.yml`) for NodeExporterDown, HighCpuUsage, HighMemoryUsage, LowDiskSpace
-- [x] Alertmanager template (`monitoring/alertmanager/alertmanager.yml.tmpl`) + safe render script (`monitoring/alertmanager/render_config.py`)
-- [x] Docker Compose Alertmanager service (pinned image, localhost bind, named volume, healthcheck)
-- [x] Prometheus Alertmanager integration (`alerting` + `rule_files`) with Day 2 scrape jobs unchanged
-- [x] Secret handling pattern documented (`monitoring/alertmanager/secrets/README.md`), `.env.example` updated, `.gitignore` updated
-- [ ] Runtime deployment/testing (alertmanager up, Prometheus reload/recreate, Telegram delivery test) — pending owner approval
+## Testing Evidence
 
-**Day 4 — Notification gateway (implemented, local validation completed):**
+Summary of available evidence (not rerun by this README update):
 
-- [x] Notification gateway service (FastAPI webhook intake) with Telegram and generic webhook adapters
-- [x] Normalization, auth, idempotency, retry/redaction handling, and tests
-- [x] Mock integration-test tooling for local validation (`tests/mock-servers/`)
-- [x] Local automated tests passed in project validation runs (not a claim of GitHub Actions execution)
+- **Stage 8B isolated mock E2E:** 40 test cases total — 32 PASS, 0 FAIL, 5 BLOCKED, 3 NOT TESTED. Closure decision: **Functional MVP GO**; **Production Readiness NO-GO**.
+- **Gate 2A (TTL expiry, isolated mock):** PASS. Identical event re-sent after TTL expiry was delivered again (expiry observed after 901 seconds; in-memory idempotency).
+- **Gate 2B (timeout delivery, isolated mock):** PASS. Gateway returned HTTP 502 for mixed channel result; webhook channel timed out (`error_class=timeout`, `retryable=true`, `attempts=2`, `http_status=null`); Telegram succeeded.
+- **Gate 2C C1 (network/transport error, isolated mock):** FUNCTIONAL PASS (C1 scope only). Connection-refused scenario produced `error_class=network_error`, `retryable=true`, `attempts=2`, `http_status=null`; Telegram succeeded; webhook mock received no HTTP request.
 
-**Day 5 — Ansible baseline (localhost MVP, implemented):**
+Public validation summary: [Day 7 Functional MVP Validation](docs/reports/day7-functional-mvp-validation.md).
 
-- [x] Ansible scaffold: `automation/ansible/ansible.cfg`, local inventory, and group vars
-- [x] `system_baseline` role (manages only `automation/runtime/` with safe checks, mode `0700`)
-- [x] `playbooks/site.yml` (entrypoint applying `system_baseline` on localhost)
-- [x] `playbooks/baseline-audit.yml` (read-only baseline audit)
-- [x] Operational usage documented in `automation/ansible/README.md`
+Detailed development/stage reports available in this repository are in `docs/reports/` (Day 1–Day 4 and Day 7). Gate 2A/2B/2C and final acceptance audit artifacts were used as source evidence for the Day 7 public summary but are not published as raw internal audit artifacts in this repository.
 
-**Day 6 — CI, backup, and deployment prep (implemented/prepared):**
+## Visual Evidence
 
-- [x] Backup script available: `backup/scripts/ioap_backup.py` (config-first backup) with integrity and backup verification tests completed
-- [x] Backup/restore runbook available (`docs/runbooks/backup-recovery.md`)
-- [x] CI workflow includes validation, automated tests, lint, Docker Compose config validation, Ansible syntax check, and Docker image build
-- [x] GHCR publishing workflow is prepared in CI (push to `main/master`) but **not yet verified via GitHub Actions**
-- [x] Deployment preparation runbook available (`docs/runbooks/deployment-ghcr.md`)
-- [ ] Server deployment not performed
-- [ ] End-to-end runtime demonstration on deployed environment not performed
+The following images are documentation snapshots derived from the isolated test evidence summarized in the [Day 7 Functional MVP Validation](docs/reports/day7-functional-mvp-validation.md) report. They are not UI/runtime screenshots.
 
-**Current limits:** Ansible is limited to localhost MVP (no remote SSH targets, no privilege escalation, no service/package/Docker automation). GHCR publishing and deployment are prepared/documented only, not execution-verified. IOAP remains a Functional MVP and is not production-ready.
+### Stage 8B — Isolated Mock E2E Closure Summary
 
-**Not implemented yet:** remote/managed-host Ansible automation, server deployment execution, and final end-to-end integration/demo (Day 7).
+![Stage 8B E2E Summary](docs/assets/screenshots/stage8b-e2e-summary.png)
 
-## 9. 7-day development roadmap
+*Caption:* Stage 8B isolated mock E2E closure summary showing **32 PASS / 0 FAIL / 5 BLOCKED / 3 NOT TESTED** (40 total), with decision **Functional MVP: GO** and **Production Readiness: NO-GO**.
+Isolated mock E2E evidence (documentation snapshot), not production/runtime UI.
 
-| Day | Focus | Key deliverables | Status |
-|-----|-------|------------------|--------|
-| 1 | Foundation | Repo structure, docs, env example, CI baseline, minimal compose | Complete |
-| 2 | Monitoring base | Prometheus + Node Exporter compose services and base config | Implemented (runtime verification pending) |
-| 3 | Visualization & alerting | Grafana provisioning/dashboards; Alertmanager base routing | Implemented (runtime test pending) |
-| 4 | Notification gateway | Minimal gateway service (webhook intake), Telegram adapter, logging | Implemented |
-| 5 | Second channel & resilience | Add 2nd notification channel, retry policy, basic delivery tests | Implemented (localhost MVP scope) |
-| 6 | Automation & backup | Ansible starter baseline; backup script + runbook; CI/build/deploy prep | Implemented/prepared |
-| 7 | Integration & hardening | End-to-end validation, docs polish, CI improvements, MVP demo checklist | Pending (final integration and end-to-end demo) |
+### Gate 2A — TTL Expiry (900s) Verification
 
-> The roadmap is a plan; details may be adjusted based on validation results and constraints discovered during implementation.
+![Gate 2A TTL Verification](docs/assets/screenshots/gate-02a-ttl.png)
+
+*Caption:* Gate 2A TTL expiry verification (PASS): identical event was delivered again after TTL expiry (observed after 901 seconds), with no restart and no production change.
+Isolated mock E2E evidence (documentation snapshot), not production/runtime UI.
+
+### Gate 2B — Timeout Handling Verification
+
+![Gate 2B Timeout Verification](docs/assets/screenshots/gate-02b-timeout.png)
+
+*Caption:* Gate 2B timeout delivery verification (PASS): gateway returned HTTP 502 for mixed result; webhook timed out (`error_class=timeout`, `retryable=true`, `attempts=2`, `http_status=null`) while Telegram succeeded.
+Isolated mock E2E evidence (documentation snapshot), not production/runtime UI.
+
+### Gate 2C C1 — Network/Transport Error Verification
+
+![Gate 2C Network Error Verification](docs/assets/screenshots/gate-02c-network-error.png)
+
+*Caption:* Gate 2C C1 connection-refused/network error verification (FUNCTIONAL PASS): gateway returned HTTP 502 with `delivered=false`; webhook classified as `network_error` (`retryable=true`, `attempts=2`, `http_status=null`) while Telegram succeeded.
+Isolated mock E2E evidence (documentation snapshot), not production/runtime UI.
+
+## Known Limitations
+
+- Not production-ready; no production cutover.
+- E2E evidence is isolated/mock only; real Telegram/generic webhook provider delivery is not verified.
+- Idempotency is in-memory/single-process (restart/TTL/multi-replica risks remain for production).
+- Runtime log/redaction verification is blocked (no runtime log access evidence).
+- In-flight duplicate E2E and auth-misconfiguration 503 E2E are not verified.
+- GHCR publish and deployment execution are not verified.
+- Actual restore drill evidence is not verified.
+- Ansible scope is localhost baseline only.
+
+## Security Notes
+
+- Do not commit `.env`, tokens, passwords, private keys, or runtime secrets.
+- Use `.env.example` as a template only.
+- Webhook authentication uses configured secret/token files or environment-backed configuration patterns.
+- Logging includes redaction/sanitization controls, but runtime log redaction has not been independently verified.
+- Treat backup artifacts as sensitive until their contents are verified.
+
+## Roadmap / Development History
+
+| Day | Focus | Outcome | Notes |
+| --- | --- | --- | --- |
+| 1 | Repository foundation | Complete | Repo structure, base docs, env template, initial CI baseline |
+| 2 | Monitoring base | Implemented | Prometheus/Grafana/Node Exporter config + compose; runtime verification may be environment-dependent |
+| 3 | Alerting base | Implemented | Prometheus rules + Alertmanager template/render wiring; runtime delivery tests were controlled/pending |
+| 4 | Notification gateway | Implemented | FastAPI gateway, Telegram + generic webhook adapters, normalization/auth/idempotency/retry, tests and mock integration tooling |
+| 5 | Ansible baseline | Implemented (localhost MVP) | Local inventory/playbooks/role; no remote SSH or privilege escalation |
+| 6 | Backup + CI/deploy prep | Implemented/prepared | Backup script/tests/runbook, CI validation/build workflow, GHCR publish job prepared but not execution-verified |
+| 7 | Integration hardening / portfolio packaging | Partially evidenced | Isolated mock E2E evidence exists (Stage 8B, Gate 2A/2B/2C); deployed-environment demo and production readiness remain open |
 
 ## License
 
